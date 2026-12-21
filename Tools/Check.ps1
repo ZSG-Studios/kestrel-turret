@@ -14,7 +14,9 @@ function Test-KestrelObject($node){
  foreach($child in $node.Children){Test-KestrelObject $child}
 }
 Test-KestrelObject $prefab.RootObject
-if($ids.Count -ne 11 -or $prefab.RootObject.Components.__type -notcontains 'KestrelTurret'){throw "Unexpected graph $($ids.Count)"}
+if($ids.Count -ne 12 -or $prefab.RootObject.Components.__type -notcontains 'KestrelTurret'){throw "Unexpected graph $($ids.Count)"}
+$housing=@($prefab.RootObject.Components | Where-Object __type -eq 'Sandbox.Prop')
+if ($housing.Count -ne 1 -or $housing[0].Health -ne 250 -or !$housing[0].__enabled) {throw 'Missing 250 HP damage receiver'}
 "Prefab graph OK"
 $refs=[System.Collections.Generic.List[Microsoft.CodeAnalysis.MetadataReference]]::new()
 foreach($file in Get-ChildItem "$PSHOME/ref/*.dll"){ $refs.Add([Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile($file.FullName)) }

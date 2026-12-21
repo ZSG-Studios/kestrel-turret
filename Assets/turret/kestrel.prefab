@@ -108,6 +108,12 @@
         "__enabled": true
       },
       {
+        "__type": "Sandbox.Prop",
+        "__guid": "d43a780a-74e9-47a6-9c14-e6cf9a6f89de",
+        "Health": 250,
+        "__enabled": true
+      },
+      {
         "__guid": "54e217ea-44ac-424f-87d0-22c2175c7c12",
         "__enabled": true,
         "__type": "KestrelTurret"

@@ -9,6 +9,22 @@ public sealed class KestrelTurret : Component, Component.IPressable
     [Sync( SyncFlags.FromHost )] public float Pan { get; private set; }
     [Sync( SyncFlags.FromHost )] public float Tilt { get; private set; }
 
+    [Sync( SyncFlags.FromHost )] public float MaxHealth { get; private set; } = 250f;
+    [Sync( SyncFlags.FromHost )] public float Health { get; private set; } = 250f;
+    float previousHealth = 250f;
+    double hitUntil;
+
+    // Native Prop receives damage on the existing two colliders and handles breakage.
+    // The weapon has its own network root. Release it before the retainer disappears.
+    Prop housing;
+
+    void ReleaseMount()
+    {
+        Disarm();
+        if ( Gun.IsValid() && !Gun.IsHeld ) TurretGun.Detach( Gun, null );
+        ResetMount();
+    }
+
     [SignalInput] public bool Enable { get; set; }
     [SignalInput] public bool Fire { get; set; }
     [Property, Sync( SyncFlags.FromHost ), Hide, SignalOutput.Bool]
@@ -49,7 +65,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
         return group + (Mode % 2 == 1 ? " / Signal" : " / Auto");
     }
 
-    public bool CanPress( IPressable.Event e ) => true;
+    public bool CanPress( IPressable.Event e ) => Health > 0;
     public bool Pressing( IPressable.Event e ) => false;
     public void Release( IPressable.Event e ) { }
     public bool Press( IPressable.Event e )
@@ -68,7 +84,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
             else if ( !Armed && Input.Down( "run" ) ) text = "Change mode";
             text += "  •  " + ModeName();
         }
-        return new IPressable.Tooltip( text, "track_changes", null );
+        return new IPressable.Tooltip( MathF.Ceiling( Health ).ToString() + "/" + MaxHealth.ToString() + " HP  •  " + text, "track_changes", null );
     }
 
     void Tell( Connection client, string message )
@@ -80,7 +96,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
     public void Operate( bool remove, bool cycle )
     {
         var caller = Rpc.Caller;
-        if ( caller is null || caller != GameObject.GetComponent<Ownable>()?.Owner || !Active || !Ready() ) return;
+        if ( Health <= 0 || caller is null || caller != GameObject.GetComponent<Ownable>()?.Owner || !Active || !Ready() ) return;
         if ( Time.NowDouble < nextPress ) return;
         nextPress = Time.NowDouble + 0.25;
         var player = Player.FindForConnection( caller );
@@ -99,6 +115,9 @@ public sealed class KestrelTurret : Component, Component.IPressable
                 Tell( caller, "Equip a Sandbox firearm or RPG, then press Use." );
                 return;
             }
+            Tilt = KestrelGrip.Travel( Gun, Tilt );
+            Pose();
+            TurretGun.Pose( Gun, mount );
             keeper = caller.Id;
             connected = true;
             Mounted.Emit( this, true, player );
@@ -179,20 +198,19 @@ public sealed class KestrelTurret : Component, Component.IPressable
         grip = null;
         shownGun = null;
         if ( !Networking.IsHost ) return;
-        Disarm();
-        if ( Gun.IsValid() && TurretGun.Detach( Gun, null ) ) ResetMount();
+        ReleaseMount();
     }
 
     protected override void OnDestroy()
     {
         if ( Networking.IsHost && Gun.IsValid() && !Scene.IsDestroyed )
-            TurretGun.Detach( Gun, null );
+            ReleaseMount();
     }
 
     void Pose()
     {
         swivel.LocalRotation = Rotation.FromYaw( Pan );
-        cradle.LocalRotation = Rotation.FromPitch( Tilt );
+        cradle.LocalRotation = Rotation.FromPitch( KestrelGrip.Travel( Gun, Tilt ) );
     }
 
     protected override void OnUpdate()
@@ -200,10 +218,13 @@ public sealed class KestrelTurret : Component, Component.IPressable
         if ( !Ready() ) return;
         if ( !Networking.IsHost ) Pose();
         if ( Gun.IsValid() || grip is not null ) RefreshGrip();
+        if ( Health < previousHealth ) hitUntil = Time.NowDouble + 0.16;
+        previousHealth = Health;
         var renderer = cradle.GetComponent<ModelRenderer>();
         if ( renderer.IsValid() )
         {
             var tint = Tracking ? new Color( 1f, 0.32f, 0.24f ) : (Armed ? new Color( 1f, 0.8f, 0.46f ) : Color.White);
+            if ( Time.NowDouble < hitUntil ) tint = new Color( 2f, 0.12f, 0.05f );
             if ( renderer.Tint != tint ) renderer.Tint = tint;
         }
     }
@@ -214,6 +235,16 @@ public sealed class KestrelTurret : Component, Component.IPressable
         var human = subject.GetComponent<Player>();
         if ( human.IsValid() ) return human.EyeTransform.Position - Vector3.Up * 10f;
         return subject.GetComponent<Sandbox.Npcs.CombatNpc.CombatNpc>().EyePosition - Vector3.Up * 10f;
+    }
+
+    // Account for the bore sitting above the trunnion. Measuring from the
+    // current muzzle instead would vary the reach test as the cradle turns.
+    float RequiredTilt( Vector3 point )
+    {
+        var offset = point - cradle.WorldPosition;
+        var height = Vector3.Dot( Gun.AimRay.Position - cradle.WorldPosition, cradle.WorldRotation.Up );
+        var angle = Rotation.LookAt( WorldRotation.Inverse * offset.Normal, Vector3.Up ).Angles();
+        return angle.pitch + MathF.Asin( Math.Clamp( height / offset.Length, -1f, 1f ) ) * 57.29578f;
     }
 
     bool Visible( GameObject subject )
@@ -235,6 +266,8 @@ public sealed class KestrelTurret : Component, Component.IPressable
         if ( offset.Length < minimum || offset.Length > 1800f ) return false;
         var elevation = Vector3.Dot( offset.Normal, WorldRotation.Up );
         if ( elevation < -0.55f || elevation > 0.93f ) return false;
+        var pitch = RequiredTilt( point );
+        if ( KestrelGrip.Travel( Gun, pitch ) != pitch ) return false;
         var trace = Scene.Trace.Ray( mount.WorldPosition, point ).IgnoreGameObjectHierarchy( GameObject ).Run();
         return !trace.StartedSolid && trace.Hit && trace.GameObject?.Root == subject.Root;
     }
@@ -273,6 +306,13 @@ public sealed class KestrelTurret : Component, Component.IPressable
     protected override void OnFixedUpdate()
     {
         if ( !Networking.IsHost || !Ready() ) return;
+        if ( !housing.IsValid() ) housing = GameObject.GetComponent<Prop>();
+        if ( housing.IsValid() && Health != housing.Health ) Health = housing.Health;
+        if ( Health <= 0 )
+        {
+            if ( Gun.IsValid() ) ReleaseMount();
+            return;
+        }
         if ( !Gun.IsValid() )
         {
             if ( connected ) ResetMount();
@@ -305,7 +345,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
         var local = WorldRotation.Inverse * (point - Gun.AimRay.Position).Normal;
         var bearing = Rotation.LookAt( local, Vector3.Up ).Angles();
         Pan = Turn( Pan, bearing.yaw, 160f * Time.Delta );
-        Tilt = Turn( Tilt, bearing.pitch, 105f * Time.Delta );
+        Tilt = KestrelGrip.Travel( Gun, Turn( Tilt, RequiredTilt( point ), 105f * Time.Delta ) );
         Pose();
         TurretGun.Pose( Gun, mount );
         var muzzle = Gun.AimRay;

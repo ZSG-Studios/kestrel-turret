@@ -21,14 +21,34 @@ public sealed class KestrelGrip
 
     public static KestrelGrip ForGun( BaseSandboxWeapon gun )
     {
-        if ( gun is UspWeapon || gun is RevolverWeapon ) return Fit( -2.35f, 2.82f, 3.45f, .52f, 2.32f, 1.56f );
+        if ( gun is RevolverWeapon ) return Fit( -2.35f, 3.15f, 4.41f, .37f, 2.6f, 1.56f );
+        if ( gun is UspWeapon ) return Fit( -2.35f, 2.82f, 3.45f, .52f, 2.32f, 1.56f );
         if ( gun is Colt1911Weapon ) return Fit( -2.4f, 2.24f, 3.70f, .45f, 2.24f, 1.67f );
-        if ( gun is M4a1Weapon ) return Fit( -2.31f, 8.52f, 6.19f, 1.28f, 3.35f, 1.3f );
-        if ( gun is Mp5Weapon ) return Fit( -2.43f, 8.54f, 7.09f, .88f, 2.62f, 1.48f );
+        if ( gun is M4a1Weapon ) return Fit( -2.1f, 7.94f, 6.19f, 1.365f, 3.1f, 1.6f );
+        if ( gun is Mp5Weapon ) return Fit( -2.43f, 8.54f, 7.109f, .88f, 2.62f, 1.48f );
         if ( gun is ShotgunWeapon ) return Fit( -1.62f, 5.4f, 4.24f, 1.045f, 3.45f, 1.36f );
-        if ( gun is SniperWeapon ) return Fit( -2.15f, 4.4f, 4.89f, .93f, 3.2f, 1.38f );
-        if ( gun is RpgWeapon ) return Fit( 1.52f, -5.85f, 4.85f, 1.87f, 1.32f, 2.02f );
+        if ( gun is SniperWeapon ) return Fit( -2.15f, 4.4f, 4.912f, .94f, 3.2f, 1.38f );
+        if ( gun is RpgWeapon )
+        {
+            var tube = Fit( 1.52f, -5.25f, 4.85f, 1.85f, 1.1f, 2.02f );
+            tube.Offset += new Vector3( 0, -.061f, 0 );
+            return tube;
+        }
         return null;
+    }
+
+    // Last clear degree before the stock world mesh reaches the yoke or foot.
+    // Negative pitch raises the muzzle. The visibility cone remains independent.
+    public static float Travel( BaseSandboxWeapon gun, float pitch )
+    {
+        if ( gun is UspWeapon || gun is Colt1911Weapon ) return Math.Clamp( pitch, -64f, 90f );
+        if ( gun is RevolverWeapon ) return Math.Clamp( pitch, -55f, 90f );
+        if ( gun is M4a1Weapon ) return Math.Clamp( pitch, -46f, 80f );
+        if ( gun is Mp5Weapon ) return Math.Clamp( pitch, -47f, 90f );
+        if ( gun is ShotgunWeapon ) return Math.Clamp( pitch, -53f, 66f );
+        if ( gun is SniperWeapon ) return Math.Clamp( pitch, -59f, 71f );
+        if ( gun is RpgWeapon ) return Math.Clamp( pitch, -69f, 49f );
+        return pitch;
     }
 
     GameObject shoe;
