@@ -60,3 +60,111 @@ foreach($name in 'usp','colt1911','revolver','mp5','m4a1','sniper','shotgun','rp
     if(!$kind -or $parts -notcontains 'Sandbox.ModelCollider' -or $parts -notcontains 'Sandbox.Rigidbody'){throw "Unsupported $name"}
 }
 "Eight stock firearm component graphs and class hierarchies verified"
+# Execute production methods with offline doubles for time, authority and model identities.
+$turret = ($trees | Where-Object FilePath -eq KestrelTurret.csx).GetRoot()
+$grip = ($trees | Where-Object FilePath -eq KestrelGrip.csx).GetRoot().Members[0]
+$geometry = ($grip.Members | Where-Object { $_.ToString().StartsWith('void Piece(') })
+if (!$geometry) { throw 'Grip geometry boundary changed' }
+$fit = $grip.ToString().Split('void Piece(')[0] + '}'
+$methods = $turret.Members[0].Members | Where-Object { $_ -is [Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax] }
+$drive = ($methods | Where-Object Identifier -Match '^Drive$').ToString()
+$update = ($methods | Where-Object Identifier -Match '^OnFixedUpdate$').Body.Statements
+# Extract the contiguous power/mode decision before any engine side effects.
+$inputGate = @()
+foreach ($stmt in $update) {
+    if ($stmt.ToString().StartsWith('if ( remote && rising')) { break }
+    if ($inputGate.Count -or $stmt.ToString().StartsWith('var wired =')) { $inputGate += $stmt.ToString() }
+}
+if ($inputGate.Count -lt 8) { throw 'Control gate boundary changed' }
+$edges = @"
+using System;
+using System.Collections.Generic;
+namespace KestrelOffline {
+public class BaseSandboxWeapon {}
+public class UspWeapon : BaseSandboxWeapon {}
+public class RevolverWeapon : BaseSandboxWeapon {}
+public class Colt1911Weapon : BaseSandboxWeapon {}
+public class Mp5Weapon : BaseSandboxWeapon {}
+public class M4a1Weapon : BaseSandboxWeapon {}
+public class SniperWeapon : BaseSandboxWeapon {}
+public class ShotgunWeapon : BaseSandboxWeapon {}
+public class RpgWeapon : BaseSandboxWeapon {}
+public class GameObject {}
+public record struct Vector3(float x, float y, float z) {
+    public static Vector3 Left => new(0,1,0);
+    public static Vector3 operator +(Vector3 a, Vector3 b) => new(a.x+b.x,a.y+b.y,a.z+b.z);
+    public static Vector3 operator *(Vector3 a, float k) => new(a.x*k,a.y*k,a.z*k);
+}
+$fit
+$($turret.Members[1].ToString())
+public class Checks {
+    static class Time { public static double NowDouble; }
+    static class Networking { public static bool IsHost; }
+    bool Armed = true, Enable = true, Fire = true, reloadHeld;
+    int Mode = 1, lastMode;
+    float range;
+    double deadline;
+    KestrelDrive command;
+    bool allowed;
+    void Forget() { allowed = false; }
+    $drive
+    $($logic -join [Environment]::NewLine)
+    void Evaluate() {
+        allowed = false;
+        $($inputGate -join [Environment]::NewLine)
+        allowed = Permit(Armed,true,wired,power,trigger);
+    }
+    void Expect(bool expected) {
+        Evaluate();
+        if (allowed != expected) throw new Exception("Gate mismatch at " + Time.NowDouble);
+    }
+    public static void Run() {
+        var t = new Checks();
+        var c = new KestrelDrive { Enable=true, Fire=true, TargetRange=5000 };
+        Networking.IsHost = false;
+        t.Drive(c);
+        if (t.command != null) throw new Exception("Client changed command");
+        Networking.IsHost = true;
+        t.Drive(c);
+        Time.NowDouble = .35;
+        t.Expect(true);
+        if(t.range != 1800) throw new Exception("Range cap");
+        Time.NowDouble = .350001;
+        t.Expect(false);
+        t.Drive(c);
+        t.Expect(true);
+        foreach (int mode in new[]{int.MinValue,-1,0,1,2,3,4,int.MaxValue}) {
+            c.TargetingMode=mode;
+            t.Expect(mode >= 0 && mode <= 3);
+        }
+        c.TargetingMode=0;
+        c.Fire=false; t.Expect(false);
+        c.Fire=true; c.Enable=false; t.Expect(false);
+        Networking.IsHost=false; t.Drive(null); t.Expect(false);
+        Networking.IsHost=true; t.reloadHeld=true; t.Drive(null); t.Expect(true);
+        if(t.reloadHeld) throw new Exception("Disconnect retained reload");
+        t.Armed=false; t.Expect(false);
+        var guns = new BaseSandboxWeapon[]{new UspWeapon(),new Colt1911Weapon(),new RevolverWeapon(),new Mp5Weapon(),new M4a1Weapon(),new SniperWeapon(),new ShotgunWeapon(),new RpgWeapon()};
+        int[] min={-90,-90,-90,-82,-79,-61,-65,-69}, max={90,90,90,90,88,77,79,90};
+        if (KestrelGrip.ForGun(null)!=null || KestrelGrip.ForGun(new BaseSandboxWeapon())!=null) throw new Exception("Unsupported profile");
+        for(int i=0;i<guns.Length;i++) {
+            var g=KestrelGrip.ForGun(guns[i]);
+            if(g==null || !(g.Width>0 && g.Length>0 && g.Lift>0) || !float.IsFinite(g.Offset.x+g.Offset.y+g.Offset.z)) throw new Exception("Invalid fit " + i);
+            for(int quarter=-720;quarter<=720;quarter++) {
+                float a=quarter/4f;
+                if(KestrelGrip.Travel(guns[i],a)!=Math.Clamp(a,min[i],max[i])) throw new Exception("Travel " + i + " " + a);
+            }
+        }
+        for(int a=-180;a<=180;a+=5) for(int b=-180;b<=180;b+=5) foreach(float step in new[]{0f,.5f,5f,180f}) {
+            float v=Turn(a,b,step);
+            float d=Math.Abs((float)Math.IEEERemainder(b-a,360));
+            if(!(v>=-180 && v<=180) || Math.Abs(Math.IEEERemainder(v-a,360))!=Math.Min(d,step) ||
+               Math.Abs(Math.IEEERemainder(b-v,360))!=Math.Max(0,d-step)) throw new Exception("Turn " + a + " " + b);
+        }
+    }
+}
+}
+"@
+Add-Type -TypeDefinition $edges
+[KestrelOffline.Checks]::Run()
+"Offline host gate, timeout, mode, 11,528 pitch and 21,316 yaw cases passed"

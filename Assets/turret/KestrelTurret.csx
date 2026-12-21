@@ -42,6 +42,100 @@ public sealed class KestrelTurret : Component, Component.IPressable
     double alignedSince;
     bool connected;
 
+    KestrelDrive command;
+    double deadline;
+    double lastFire = -1;
+    bool reloadHeld;
+    int lastMode;
+    float range = 1800f;
+    Vector3 desiredPoint;
+
+    public bool IsMounted => Gun.IsValid();
+    public float Ammo => IsMounted ? (Gun.UsesPrimaryClip ? Gun.Clip1 : Gun.Ammo1) : 0f;
+    public bool Firing => Armed && IsMounted && Time.NowDouble - lastFire < 0.12;
+    public GameObject TargetEntity => target.IsValid() ? target : null;
+    public Vector3 TargetPosition => desiredPoint;
+    public string WeaponName
+    {
+        get
+        {
+            if ( !IsMounted ) return "";
+            if ( Gun is RevolverWeapon ) return "Revolver";
+            if ( Gun is UspWeapon ) return "USP";
+            if ( Gun is Colt1911Weapon ) return "Colt 1911";
+            if ( Gun is Mp5Weapon ) return "MP5";
+            if ( Gun is M4a1Weapon ) return "M4A1";
+            if ( Gun is ShotgunWeapon ) return "Shotgun";
+            if ( Gun is SniperWeapon ) return "Sniper";
+            if ( Gun is RpgWeapon ) return "RPG";
+            return Gun.GameObject.Name;
+        }
+    }
+
+    // Optional host-side adapter. No RPC or implicit arming. A stale connected
+    // controller fails closed until refreshed or explicitly disconnected.
+    public void Drive( KestrelDrive value )
+    {
+        if ( !Networking.IsHost ) return;
+        if ( (command is null) != (value is null) && Mode % 2 == 1 ) Forget();
+        command = value;
+        deadline = Time.NowDouble + 0.35;
+        if ( value is null ) reloadHeld = false;
+    }
+
+    void Slew( float yaw, float pitch )
+    {
+        Pan = Turn( Pan, yaw, 160f * Time.Delta );
+        Tilt = KestrelGrip.Travel( Gun, Turn( Tilt, pitch, 105f * Time.Delta ) );
+        Pose();
+        TurretGun.Pose( Gun, mount );
+    }
+
+    // Manual modes can look anywhere inside the configured envelope. They
+    // can only lock onto an eligible subject under the requested bearing.
+    bool Manual( int mode )
+    {
+        var origin = cradle.WorldPosition;
+        float yaw = Pan;
+        float pitch = Tilt;
+        Vector3 point;
+        if ( mode == 2 )
+        {
+            if ( !command.HasAim ) { Forget(); return false; }
+            point = command.AimPosition;
+            var delta = point - origin;
+            if ( !float.IsFinite( delta.Length ) || delta.Length < 1f || delta.Length > range )
+            { Forget(); return false; }
+            yaw = Rotation.LookAt( WorldRotation.Inverse * delta.Normal, Vector3.Up ).Angles().yaw;
+            pitch = RequiredTilt( point );
+        }
+        else
+        {
+            if ( (!command.HasYaw && !command.HasPitch) || !float.IsFinite( command.Yaw ) || !float.IsFinite( command.Pitch ) )
+            { Forget(); return false; }
+            if ( command.HasYaw ) yaw = command.Yaw % 360f;
+            if ( yaw > 180f ) yaw -= 360f;
+            if ( yaw < -180f ) yaw += 360f;
+            if ( command.HasPitch ) pitch = command.Pitch;
+            point = origin + WorldRotation * Rotation.FromYaw( yaw ) * Rotation.FromPitch( pitch ) * Vector3.Forward * range;
+        }
+        if ( pitch < -68.43f || pitch > 33.36f || KestrelGrip.Travel( Gun, pitch ) != pitch )
+        { Forget(); return false; }
+        var hit = Scene.Trace.Ray( origin, point ).IgnoreGameObjectHierarchy( GameObject )
+            .IgnoreGameObjectHierarchy( Gun.GameObject ).Run();
+        var candidate = hit.GameObject?.Root;
+        if ( candidate != target ) Forget();
+        if ( !Visible( candidate ) )
+        {
+            Forget();
+            desiredPoint = point;
+            Slew( yaw, pitch );
+            return false;
+        }
+        target = candidate;
+        return true;
+    }
+
     GameObject Child( GameObject parent, string name )
     {
         if ( parent.IsValid() )
@@ -158,6 +252,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
     void Forget()
     {
         target = null;
+        desiredPoint = Vector3.Zero;
         alignedSince = 0;
         SetLock( false );
     }
@@ -165,6 +260,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
     void Disarm()
     {
         Armed = false;
+        lastFire = -1;
         Forget();
     }
 
@@ -263,7 +359,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
         var point = AimPoint( subject );
         var offset = point - mount.WorldPosition;
         var minimum = Gun is RpgWeapon ? 512f : 48f;
-        if ( offset.Length < minimum || offset.Length > 1800f ) return false;
+        if ( offset.Length < minimum || offset.Length > range ) return false;
         var elevation = Vector3.Dot( offset.Normal, WorldRotation.Up );
         if ( elevation < -0.55f || elevation > 0.93f ) return false;
         var pitch = RequiredTilt( point );
@@ -306,6 +402,10 @@ public sealed class KestrelTurret : Component, Component.IPressable
     protected override void OnFixedUpdate()
     {
         if ( !Networking.IsHost || !Ready() ) return;
+        // Consume even ignored edges. Arming or restoring power cannot replay a held request.
+        var reload = command is not null && command.Reload;
+        var rising = reload && !reloadHeld;
+        reloadHeld = reload;
         if ( !housing.IsValid() ) housing = GameObject.GetComponent<Prop>();
         if ( housing.IsValid() && Health != housing.Health ) Health = housing.Health;
         if ( Health <= 0 )
@@ -329,12 +429,31 @@ public sealed class KestrelTurret : Component, Component.IPressable
         if ( !player.IsValid() || player.Health <= 0 ) Disarm();
         TurretGun.Pose( Gun, mount );
         var wired = Mode % 2 == 1;
-        if ( !Armed || (wired && !Enable) )
+        var remote = wired && command is not null;
+        var power = remote ? command.Enable && Time.NowDouble <= deadline : Enable;
+        var trigger = remote ? command.Fire : Fire;
+        var control = remote ? command.TargetingMode : 0;
+        range = remote && command.TargetRange > 0 ? MathF.Min( command.TargetRange, 1800f ) : 1800f;
+        if ( control != lastMode ) { Forget(); lastMode = control; }
+        if ( !Armed || (wired && !power) || control < 0 || control > 3 )
         {
             Forget();
             return;
         }
-        if ( !Visible( target ) )
+        if ( remote && rising && Gun.CanReload() ) Gun.Reload();
+        if ( Gun.IsReloading ) { Forget(); return; }
+        if ( control == 1 )
+        {
+            var specified = command.HasTarget && command.TargetEntity.IsValid() ? command.TargetEntity.Root : null;
+            if ( target != specified ) Forget();
+            if ( !Visible( specified ) ) { Forget(); return; }
+            target = specified;
+        }
+        else if ( control >= 2 )
+        {
+            if ( !Manual( control ) ) return;
+        }
+        else if ( !Visible( target ) )
         {
             Forget();
             if ( Time.NowDouble < nextScan ) return;
@@ -342,12 +461,10 @@ public sealed class KestrelTurret : Component, Component.IPressable
             if ( !target.IsValid() ) return;
         }
         var point = AimPoint( target );
+        desiredPoint = point;
         var local = WorldRotation.Inverse * (point - Gun.AimRay.Position).Normal;
         var bearing = Rotation.LookAt( local, Vector3.Up ).Angles();
-        Pan = Turn( Pan, bearing.yaw, 160f * Time.Delta );
-        Tilt = KestrelGrip.Travel( Gun, Turn( Tilt, RequiredTilt( point ), 105f * Time.Delta ) );
-        Pose();
-        TurretGun.Pose( Gun, mount );
+        Slew( bearing.yaw, RequiredTilt( point ) );
         var muzzle = Gun.AimRay;
         var forward = muzzle.Forward;
         var obstruction = Scene.Trace.Ray( mount.WorldPosition, muzzle.Position )
@@ -364,6 +481,16 @@ public sealed class KestrelTurret : Component, Component.IPressable
         }
         if ( alignedSince == 0 ) alignedSince = Time.NowDouble;
         SetLock( Time.NowDouble - alignedSince >= 0.2 );
-        if ( Gun.IsValid() && Permit( Armed, Tracking, wired, Enable, Fire ) ) TurretGun.Fire( Gun, mount, player );
+        if ( Gun.IsValid() && Permit( Armed, Tracking, wired, power, trigger ) && TurretGun.Fire( Gun, mount, player ) )
+            lastFire = Time.NowDouble;
     }
+}
+
+public sealed class KestrelDrive
+{
+    public bool Enable, Fire, Reload, HasAim, HasYaw, HasPitch, HasTarget;
+    public Vector3 AimPosition;
+    public GameObject TargetEntity;
+    public float Yaw, Pitch, TargetRange;
+    public int TargetingMode;
 }
