@@ -1,0 +1,137 @@
+{
+  "__version": 2,
+  "DontBreakAsTemplate": false,
+  "__references": [],
+  "RootObject": {
+    "Children": [
+      {
+        "Children": [
+          {
+            "Children": [
+              {
+                "Children": [],
+                "OwnerTransfer": 1,
+                "Components": [],
+                "Scale": "1,1,1",
+                "NetworkTransmit": true,
+                "Enabled": true,
+                "Rotation": "0,0,0,1",
+                "NetworkMode": 2,
+                "Position": "0,0,2",
+                "Name": "Mount",
+                "__guid": "3eb4532f-5942-4f45-ba1e-0410a036cfd0",
+                "Flags": 0,
+                "Tags": "",
+                "__version": 2
+              }
+            ],
+            "OwnerTransfer": 1,
+            "Components": [
+              {
+                "Tint": "1,1,1,1",
+                "Model": "turret/models/cradle.vmdl",
+                "__guid": "16c0ef0c-3c07-4a26-b60f-7ff93c5c58f5",
+                "__type": "Sandbox.ModelRenderer",
+                "RenderType": "On",
+                "__enabled": true
+              }
+            ],
+            "Scale": "1,1,1",
+            "NetworkTransmit": true,
+            "Enabled": true,
+            "Rotation": "0,0,0,1",
+            "NetworkMode": 2,
+            "Position": "0,0,11",
+            "Name": "Cradle",
+            "__guid": "33a80e2b-42f7-4dc3-9273-c1da24e5eaf9",
+            "Flags": 0,
+            "Tags": "",
+            "__version": 2
+          }
+        ],
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "Tint": "1,1,1,1",
+            "Model": "turret/models/yaw.vmdl",
+            "__guid": "d6f3fa3c-4ace-4ba5-91c5-e08155da54a6",
+            "__type": "Sandbox.ModelRenderer",
+            "RenderType": "On",
+            "__enabled": true
+          }
+        ],
+        "Scale": "1,1,1",
+        "NetworkTransmit": true,
+        "Enabled": true,
+        "Rotation": "0,0,0,1",
+        "NetworkMode": 2,
+        "Position": "0,0,5",
+        "Name": "Yaw",
+        "__guid": "59984be4-48d3-436b-aac2-df8f191a9af6",
+        "Flags": 0,
+        "Tags": "",
+        "__version": 2
+      }
+    ],
+    "OwnerTransfer": 1,
+    "Components": [
+      {
+        "Tint": "1,1,1,1",
+        "Model": "turret/models/base.vmdl",
+        "__guid": "58a3573d-07d3-472d-b3fe-2db8d37d1725",
+        "__type": "Sandbox.ModelRenderer",
+        "RenderType": "On",
+        "__enabled": true
+      },
+      {
+        "__guid": "9cbf4b09-3899-4191-b6e7-06897981464a",
+        "__type": "Sandbox.BoxCollider",
+        "Center": "0,0,3",
+        "Scale": "20,20,6",
+        "Static": false,
+        "__enabled": true
+      },
+      {
+        "__guid": "ad84710e-8b13-4d3f-bfed-5ba6fde21fa8",
+        "__type": "Sandbox.BoxCollider",
+        "Center": "0,0,12",
+        "Scale": "12,14,12",
+        "Static": false,
+        "__enabled": true
+      },
+      {
+        "__guid": "5dd4918f-7820-4c2f-ac1b-1a4ea309b5e4",
+        "__type": "Sandbox.Rigidbody",
+        "MotionEnabled": true,
+        "MassOverride": 55,
+        "Gravity": true,
+        "__enabled": true
+      },
+      {
+        "__guid": "54e217ea-44ac-424f-87d0-22c2175c7c12",
+        "__enabled": true,
+        "__type": "KestrelTurret"
+      }
+    ],
+    "Scale": "1,1,1",
+    "NetworkTransmit": true,
+    "Enabled": true,
+    "Rotation": "0,0,0,1",
+    "NetworkMode": 1,
+    "Position": "0,0,0",
+    "Name": "Kestrel",
+    "__guid": "3dd5098b-565f-4e4a-883c-1f983efa44dd",
+    "__variables": [],
+    "Flags": 0,
+    "Tags": "",
+    "__version": 2,
+    "__properties": {
+      "NetworkInterpolation": true,
+      "Metadata": {},
+      "TimeScale": 1,
+      "WantsSystemScene": true
+    }
+  },
+  "ShowInMenu": false,
+  "ResourceVersion": 2
+}

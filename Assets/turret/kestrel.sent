@@ -1,0 +1,9 @@
+{
+  "Prefab": "turret/kestrel.prefab",
+  "Title": "Kestrel Turret Mount",
+  "Description": "Use with a gun to mount it. Use again to arm or disarm. Run + Use while safe changes mode. Duck + Use returns the gun.",
+  "Category": "Construction",
+  "Developer": false,
+  "__references": [],
+  "__version": 0
+}
