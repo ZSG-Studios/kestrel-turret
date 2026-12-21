@@ -63,6 +63,13 @@ public static class TurretGun
         // Preserve authored roll while aligning the actual standalone muzzle to +X.
         var local = gun.WorldRotation.Inverse * gun.AimRay.Forward;
         var alignment = Rotation.LookAt( local, MathF.Abs( local.z ) > 0.99f ? Vector3.Right : Vector3.Up ).Inverse;
+        var fit = KestrelGrip.ForGun( gun );
+        if ( fit is not null )
+        {
+            gun.WorldRotation = mount.WorldRotation * alignment;
+            gun.WorldPosition = mount.WorldPosition + mount.WorldRotation * fit.Offset;
+            return;
+        }
         var center = alignment * (shape.Model.Bounds.Center * gun.WorldScale);
         // Project the dropped model's real extents into cradle space. Wide receivers
         // rest on the jaw tops rather than clipping into the five-unit throat.
@@ -101,10 +108,16 @@ public static class TurretGun
             child.Destroy();
             break;
         }
+        // Keep dropped weapons off the deck even when a duplicate blocks inventory return.
         var position = gun.WorldPosition + Vector3.Up * 8f;
+        var side = gun.WorldRotation.Right;
+        var ray = gun.Scene.Trace.Ray( position, position + side * 40f ).IgnoreGameObjectHierarchy( gun.GameObject ).Run();
+        if ( ray.Hit || ray.StartedSolid ) side = -side;
+        var drop = gun.Scene.Trace.Ray( position, position + side * 40f ).IgnoreGameObjectHierarchy( gun.GameObject ).Run();
+        if ( !drop.StartedSolid ) position = drop.EndPosition - side * 3f;
 
         var body = gun.GetComponent<Rigidbody>( true );
-        if ( body.IsValid() ) body.MotionEnabled = true;
+        if ( body.IsValid() ) { body.MotionEnabled = true; body.Velocity = side * 42f; }
         var shape = gun.GetComponent<ModelCollider>( true );
         if ( shape.IsValid() ) shape.Enabled = true;
         gun.WorldPosition = position;

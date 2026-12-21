@@ -159,8 +159,25 @@ public sealed class KestrelTurret : Component, Component.IPressable
         connected = false;
     }
 
+    KestrelGrip grip;
+    BaseSandboxWeapon shownGun;
+
+    void RefreshGrip()
+    {
+        if ( shownGun == Gun && Gun.IsValid() ) return;
+        if ( grip is not null ) grip.Clear();
+        grip = null;
+        shownGun = Gun;
+        if ( !Gun.IsValid() ) return;
+        grip = KestrelGrip.ForGun( Gun );
+        if ( grip is not null ) grip.Show( mount );
+    }
+
     protected override void OnDisabled()
     {
+        if ( grip is not null ) grip.Clear();
+        grip = null;
+        shownGun = null;
         if ( !Networking.IsHost ) return;
         Disarm();
         if ( Gun.IsValid() && TurretGun.Detach( Gun, null ) ) ResetMount();
@@ -182,6 +199,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
     {
         if ( !Ready() ) return;
         if ( !Networking.IsHost ) Pose();
+        if ( Gun.IsValid() || grip is not null ) RefreshGrip();
         var renderer = cradle.GetComponent<ModelRenderer>();
         if ( renderer.IsValid() )
         {
