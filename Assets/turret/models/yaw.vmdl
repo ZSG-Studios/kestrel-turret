@@ -6,14 +6,14 @@
    { _class = "MaterialGroupList" children = [
     { _class = "DefaultMaterialGroup" remaps = [
     { from = "ct_iron.vmat" to = "turret/models/ct_iron.vmat" },
-    { from = "ct_rubber.vmat" to = "turret/models/ct_rubber.vmat" },
     { from = "ct_ivory.vmat" to = "turret/models/ct_ivory.vmat" },
+    { from = "ct_rubber.vmat" to = "turret/models/ct_rubber.vmat" },
     { from = "ct_steel.vmat" to = "turret/models/ct_steel.vmat" },
     { from = "ct_aqua.vmat" to = "turret/models/ct_aqua.vmat" },
     ] use_global_default = false global_default_material = "" },
    ] },
    { _class = "RenderMeshList" children = [
-    { _class = "RenderMeshFile" name = "yaw" filename = "turret/models/yaw.fbx" import_scale = 1.0 },
+    { _class = "RenderMeshFile" name = "yaw" filename = "turret/models/yaw.fbx" import_scale = 0.01 },
    ] },
   ]
  }

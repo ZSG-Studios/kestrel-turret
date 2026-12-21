@@ -5,10 +5,14 @@ from mathutils.bvhtree import BVHTree
 from mathutils import Matrix,Vector
 import math
 geo={}
-for name,d,z in [('base',(24,24,4.98),0),('yaw',(17.72,17.8,14.36),0),('cradle',(10.5,18.68,5.665),-1.48)]:
+for name,d,z in [('base',(24,24,4.98),0),('yaw',(18.88,18.88,14.36),0),('cradle',(10.5,18.698,5.665),-1.48)]:
  b.ops.wm.read_factory_settings(use_empty=True)
  b.ops.import_scene.fbx(filepath=str(p/(name+'.fbx')),use_manual_orientation=True,axis_forward='-Y',axis_up='Z')
  o=b.data.objects[0]
+ o.data.transform(Matrix.Rotation(math.pi/2,4,'Z'))
+ o.data.update()
+ b.context.view_layer.update()
+ assert 'import_scale = 0.01' in (p/(name+'.vmdl')).read_text()
  print(name,o.dimensions[:],o.location[:],min((o.matrix_world@v.co).z for v in o.data.vertices))
  assert all(abs(x-y)<.01 for x,y in zip(o.dimensions,d))
  assert abs(min((o.matrix_world@v.co).z for v in o.data.vertices)-z)<.01

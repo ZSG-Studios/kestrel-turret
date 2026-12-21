@@ -12,10 +12,15 @@ def import_geometry(name):
     obj=bpy.data.objects[0]
     mesh=bmesh.new()
     mesh.from_mesh(obj.data)
-    mesh.transform(obj.matrix_world)
+    # Measured engine conversion: a 5.5-unit +X nose became +550 Y on default import.
+    assert 'import_scale = 0.01 ' in (models/(name+'.vmdl')).read_text()
+    mesh.transform(Matrix.Rotation(math.pi/2,4,'Z')@obj.matrix_world)
     mesh.verts.index_update()
     vertices=[v.co.copy() for v in mesh.verts]
     faces=[tuple(v.index for v in f.verts) for f in mesh.faces]
+    if name=='cradle':
+        assert max(v.x for v in vertices)>abs(min(v.x for v in vertices))
+        assert max(v.y for v in vertices)>9
     assert all(len(f)==3 for f in faces)
     assert all(e.is_manifold for e in mesh.edges), "Open/nonmanifold FBX "+name
     islands=[]

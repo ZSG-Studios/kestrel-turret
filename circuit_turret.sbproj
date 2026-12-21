@@ -2,11 +2,20 @@
   "Title": "Kestrel | Turret Mount",
   "Type": "addon",
   "Org": "local",
+  "OrgTitle": null,
   "Ident": "circuit_turret",
   "Schema": 1,
   "IncludeSourceFiles": false,
   "Resources": "turret/*\nturret/*/*\nturret/*/*/*\n*.csx\n*.sent\n*.prefab\n*.vmdl\n*.vmat\n*.vtex",
   "PublishUsedAssetsOnly": false,
   "PackageReferences": [],
-  "Metadata": { "ParentPackage": "facepunch.sandbox" }
+  "EditorReferences": null,
+  "Mounts": null,
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox"
+  }
 }
