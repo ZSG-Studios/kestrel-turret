@@ -5,7 +5,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils import Matrix,Vector
 import math
 geo={}
-for name,d,z in [('base',(24,24,4.98),0),('yaw',(18.88,18.88,14.36),0),('cradle',(10.5,18.698,5.665),-1.48)]:
+for name,d,z in [('base',(20.025,20.025,4.98),0),('yaw',(16.663,17.222,13.576),0),('cradle',(10.915,17.248,5.665),-1.48)]:
  b.ops.wm.read_factory_settings(use_empty=True)
  b.ops.import_scene.fbx(filepath=str(p/(name+'.fbx')),use_manual_orientation=True,axis_forward='-Y',axis_up='Z')
  o=b.data.objects[0]

@@ -26,3 +26,7 @@ The host drops the active weapon through its inventory and links the original in
 Run Tools/Check.ps1 with PowerShell 7 and FACEPUNCH_ENGINE set. This checks the prefab graph, binds both script files as C# against installed Sandbox source and engine references, exercises the actual turn and fire predicates and checks stock weapon component types. Art/check.py runs in Blender from the project root and reimports the three FBXs and checks 361 pitch angles. Art/mount.png is the refined Blender render, Art/before.png is the first pass.
 
 Offline checks do not exercise Sandbox's script interpreter, asset compiler or network play. In a disposable Sandbox game, verify spawn and owner-only mounting, gun fit, aim and ammunition on each weapon, blocked and friendly targets, signal inputs and outputs, late guest visibility, safe return on detach and pickup after removal or disconnect. Save/duplicate support is unverified. Detach before saving or duplicating.
+
+## Rebuild the artwork
+
+From the repository root, run Art/geometry.py and then Art/prepare.py with Blender. Run Art/bake.py with Python and NumPy, then run Art/mount.py with Blender. The generated textures and models are included in Assets.

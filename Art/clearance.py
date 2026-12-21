@@ -20,7 +20,7 @@ def import_geometry(name):
     faces=[tuple(v.index for v in f.verts) for f in mesh.faces]
     if name=='cradle':
         assert max(v.x for v in vertices)>abs(min(v.x for v in vertices))
-        assert max(v.y for v in vertices)>9
+        assert max(v.y for v in vertices)>8.5
     assert all(len(f)==3 for f in faces)
     assert all(e.is_manifold for e in mesh.edges), "Open/nonmanifold FBX "+name
     islands=[]

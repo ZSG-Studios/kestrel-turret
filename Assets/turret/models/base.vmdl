@@ -5,10 +5,11 @@
   children = [
    { _class = "MaterialGroupList" children = [
     { _class = "DefaultMaterialGroup" remaps = [
-    { from = "ct_rubber.vmat" to = "turret/models/ct_rubber.vmat" },
-    { from = "ct_iron.vmat" to = "turret/models/ct_iron.vmat" },
-    { from = "ct_steel.vmat" to = "turret/models/ct_steel.vmat" },
-    { from = "ct_saffron.vmat" to = "turret/models/ct_saffron.vmat" },
+    { from = "ct_base_iron.vmat" to = "turret/models/ct_base_iron.vmat" },
+    { from = "ct_base_rubber.vmat" to = "turret/models/ct_base_rubber.vmat" },
+    { from = "ct_base_steel.vmat" to = "turret/models/ct_base_steel.vmat" },
+    { from = "ct_base_saffron.vmat" to = "turret/models/ct_base_saffron.vmat" },
+    { from = "ct_base_ivory.vmat" to = "turret/models/ct_base_ivory.vmat" },
     ] use_global_default = false global_default_material = "" },
    ] },
    { _class = "RenderMeshList" children = [
