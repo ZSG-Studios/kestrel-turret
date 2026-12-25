@@ -18,6 +18,10 @@ public sealed class KestrelTurret : Component, Component.IPressable
     // The weapon has its own network root. Release it before the retainer disappears.
     Prop housing;
 
+    // Circuit may load before or after the turret, so look on start and then once a second.
+    double nextCircuit;
+    protected override void OnStart() => KestrelCircuitLoader.Load();
+
     void ReleaseMount()
     {
         Disarm();
@@ -81,6 +85,14 @@ public sealed class KestrelTurret : Component, Component.IPressable
         command = value;
         deadline = Time.NowDouble + 0.35;
         if ( value is null ) reloadHeld = false;
+    }
+
+    // Owner settings from a host adapter. The mode only changes while disarmed.
+    public void Configure( int mode )
+    {
+        if ( !Networking.IsHost || Armed || mode < 0 || mode > 3 || mode == Mode ) return;
+        Mode = mode;
+        Forget();
     }
 
     void Slew( float yaw, float pitch )
@@ -268,7 +280,6 @@ public sealed class KestrelTurret : Component, Component.IPressable
     {
         Disarm();
         Gun = null;
-        Mode = 0;
         keeper = Guid.Empty;
         if ( connected ) Mounted.Emit( this, false );
         connected = false;
@@ -401,6 +412,11 @@ public sealed class KestrelTurret : Component, Component.IPressable
 
     protected override void OnFixedUpdate()
     {
+        if ( Time.NowDouble >= nextCircuit )
+        {
+            nextCircuit = Time.NowDouble + 1;
+            KestrelCircuitLoader.Load();
+        }
         if ( !Networking.IsHost || !Ready() ) return;
         // Consume even ignored edges. Arming or restoring power cannot replay a held request.
         var reload = command is not null && command.Reload;

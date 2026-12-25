@@ -1,0 +1,11 @@
+# Editor and build output
+.sbox/
+.vscode/
+*.slnx
+*_c
+*.log
+__pycache__/
+*.pyc
+
+# Local safety copies
+Backup-*/

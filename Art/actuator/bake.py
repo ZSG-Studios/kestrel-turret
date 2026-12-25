@@ -9,3 +9,4 @@ res=1024
 for name in ['ct_actuator']:
  bake(name)
  vd=dst/(name+'.vmdl'); vd.write_text(vd.read_text().replace('ct_ct_','ct_'))
+

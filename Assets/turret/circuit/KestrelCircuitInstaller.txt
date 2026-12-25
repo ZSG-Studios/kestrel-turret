@@ -1,0 +1,44 @@
+// The turret loader calls this again, through the class below, for a new scene.
+KestrelCircuitInstaller.Start();
+
+public sealed class KestrelCircuitInstallerBridge : KestrelCircuitBridge
+{
+    public override void Attach() => KestrelCircuitInstaller.Start();
+}
+
+public sealed class KestrelCircuitInstaller : Component
+{
+    double nextScan;
+
+    public static void Start()
+    {
+        var scene = Game.ActiveScene;
+        if ( scene is null || !Networking.IsHost || scene.GetAll<KestrelCircuitInstaller>().Any() ) return;
+        var runner = new GameObject( true, "kestrel_circuit_installer" );
+        runner.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked | GameObjectFlags.Hidden;
+        runner.NetworkMode = NetworkMode.Never;
+        runner.AddComponent<KestrelCircuitInstaller>();
+    }
+
+    protected override void OnFixedUpdate()
+    {
+        if ( !Networking.IsHost || Time.NowDouble < nextScan ) return;
+        nextScan = Time.NowDouble + 0.25;
+        if ( CircuitHost.Hooks().Attach is null || CircuitExtensions.Find( KestrelCircuit.Key ) is null ) return;
+        foreach ( var turret in Scene.GetAllComponents<KestrelTurret>() )
+        {
+            if ( !turret.IsValid() || !turret.Active ) continue;
+            var root = turret.GameObject;
+            if ( root.IsDestroyed || root.Root != root || root.IsProxy ||
+                root.GetComponent<CircuitComponent>( true ).IsValid() ) continue;
+            var owner = root.GetComponent<Ownable>()?.Owner;
+            if ( owner is null || !OwnableExtensions.HasAccess( root, owner ) ) continue;
+
+            // Establish the catalog identity before Circuit's one-time activation check.
+            var part = root.AddComponent<KestrelCircuit>( false );
+            part.CatalogId = KestrelCircuit.Key;
+            part.Enabled = true;
+            if ( part.IsValid() && root.Network.Active ) root.Network.Refresh( part );
+        }
+    }
+}

@@ -1,0 +1,223 @@
+KestrelCircuit.Install();
+
+[Title( "Kestrel Turret" ), Icon( "track_changes" )]
+public sealed class KestrelCircuit : CircuitComponent
+{
+    public const string Key = "kestrel.turret";
+
+    public static void Install()
+    {
+        if ( CircuitExtensions.Find( Key ) is not null ) return;
+        // An object, not callbacks: a script reload keeps the registration working.
+        CircuitExtensions.RegisterPart( 1, Key, "Kestrel Turret", "Construction", "track_changes",
+            "turret/models/base.vmdl", new KestrelPart(), "mount weapon signal" );
+    }
+
+    // Wire parses exact " = " tokens. Names and separators cost 167 characters.
+    // Seven flags, six numbers, two vectors, two entity states and one name cost at most 87.
+    static string Compact( double number, int width )
+    {
+        var text = number.ToString( "0.##", System.Globalization.CultureInfo.InvariantCulture );
+        if ( text.Length <= width ) return text;
+        text = number.ToString( "0", System.Globalization.CultureInfo.InvariantCulture );
+        if ( text.Length <= width ) return text;
+        text = (number / 1000.0).ToString( "0", System.Globalization.CultureInfo.InvariantCulture ) + "k";
+        return text.Length <= width ? text : "#";
+    }
+
+    static string Reading( CircuitPort port )
+    {
+        var value = port.Value;
+        var label = port.Id + " = ";
+        if ( port.Type == CircuitType.Bool ) return label + (value.IsOn ? "1" : "0");
+        if ( port.Type == CircuitType.Number ) return label + Compact( value.Number, 5 );
+        if ( port.Type == CircuitType.Entity ) return label + (value.Entity.IsValid() ? "set" : "-");
+        if ( port.Type == CircuitType.Vector )
+        {
+            var v = value.Vector;
+            return label + $"[{Compact( v.x, 4 )},{Compact( v.y, 4 )},{Compact( v.z, 4 )}]";
+        }
+        var name = (value.Text ?? "").Replace( "\"", "'" ).Replace( "→", "-" ).Replace( ",", " " );
+        if ( name.Length > 10 ) name = name.Substring( 0, 9 ) + "~";
+        return label + "\"" + name + "\"";
+    }
+    public override string Describe()
+    {
+        return string.Join( ",", Ports.Inputs.Select( x => Reading( x ) ) ) + "→" +
+            string.Join( ",", Ports.Outputs.Select( x => Reading( x ) ) );
+    }
+
+    [Property, ClientEditable]
+    public float DefaultRange { get; set; }
+
+    KestrelTurret Turret => GameObject.GetComponent<KestrelTurret>( true );
+
+    // The turret keeps the mode. These two settings are its two halves.
+    [Property, ClientEditable]
+    public bool SignalControl
+    {
+        get => Turret is { } turret && turret.Mode % 2 == 1;
+        set => SetMode( value, TargetPlayers );
+    }
+
+    [Property, ClientEditable]
+    public bool TargetPlayers
+    {
+        get => Turret is { } turret && turret.Mode >= 2;
+        set => SetMode( SignalControl, value );
+    }
+
+    // Only the owner may change who the turret targets or what drives it.
+    void SetMode( bool signal, bool players )
+    {
+        if ( !Networking.IsHost || Turret is not { } turret ) return;
+        if ( Owner is { } owner && Rpc.Calling && Rpc.Caller != owner ) return;
+        turret.Configure( (players ? 2 : 0) + (signal ? 1 : 0) );
+    }
+
+    public override bool Thinks => true;
+
+    // Where the modelled nameplate sits on the turret's leaning face.
+    public override Vector3 NameplateCentre => new( 8.226f, 0f, 1.738f );
+    public override Vector2 NameplateSize => new( 3.2f, 1f );
+    public override float NameplatePitch => 41.8f;
+
+    protected override void DefinePorts( CircuitPorts ports )
+    {
+        ports.Input( "Enable", CircuitType.Bool );
+        ports.Input( "Fire", CircuitType.Bool );
+        ports.Input( "Aim", CircuitType.Vector );
+        ports.Input( "Target", CircuitType.Entity );
+        ports.Input( "Yaw", CircuitType.Number );
+        ports.Input( "Pitch", CircuitType.Number );
+        ports.Input( "Reload", CircuitType.Bool );
+        ports.Input( "Mode", CircuitType.Number );
+        ports.Input( "Range", CircuitType.Number );
+
+        ports.Output( "Mounted", CircuitType.Bool );
+        ports.Output( "Locked", CircuitType.Bool );
+        ports.Output( "Health", CircuitType.Number );
+        ports.Output( "Ammo", CircuitType.Number );
+        ports.Output( "Target", CircuitType.Entity );
+        ports.Output( "Position", CircuitType.Vector );
+        ports.Output( "Firing", CircuitType.Bool );
+        ports.Output( "Weapon", CircuitType.String );
+        ports.Output( "Armed", CircuitType.Bool );
+    }
+
+    KestrelTurret driven;
+
+    void Release()
+    {
+        if ( driven.IsValid() ) driven.Drive( null );
+        driven = null;
+    }
+
+    protected override void OnDisabled()
+    {
+        if ( Networking.IsHost ) Release();
+        base.OnDisabled();
+    }
+
+    bool Linked( string port )
+    {
+        var wire = WireInto( port );
+        return wire is not null && wire.IsLive && wire.Source.Active && wire.Source.Scene == Scene;
+    }
+
+    float ReadNumber( string port )
+    {
+        var value = (float)Number( port );
+        return float.IsFinite( value ) ? value : 0f;
+    }
+
+    protected override void Think( float delta ) => Evaluate();
+
+    protected override void Evaluate()
+    {
+        if ( !Networking.IsHost ) return;
+        var turret = GameObject.GetComponent<KestrelTurret>();
+        if ( driven != turret ) Release();
+        var ready = turret.IsValid() && turret.Active && !GameObject.IsDestroyed;
+        var enable = Linked( "Enable" );
+        var fire = Linked( "Fire" );
+        var reload = Linked( "Reload" );
+        var aim = Linked( "Aim" );
+        var entity = Linked( "Target" );
+        var yaw = Linked( "Yaw" );
+        var pitch = Linked( "Pitch" );
+        var mode = Linked( "Mode" );
+        var range = Linked( "Range" );
+        var owner = Owner;
+        if ( ready && owner is not null && OwnableExtensions.HasAccess( GameObject, owner ) &&
+            MatchesExtension( CircuitExtensions.Find( Key ) ) &&
+            (enable || fire || reload || aim || entity || yaw || pitch || mode || range) )
+        {
+            driven = turret;
+            turret.Drive( new KestrelDrive
+            {
+                Enable = enable && Bool( "Enable" ),
+                Fire = fire && Bool( "Fire" ),
+                Reload = reload && Bool( "Reload" ),
+                HasAim = aim, AimPosition = aim ? Vector( "Aim" ) : Vector3.Zero,
+                HasTarget = entity, TargetEntity = entity ? Input( "Target" )?.Entity : null,
+                HasYaw = yaw, Yaw = yaw ? ReadNumber( "Yaw" ) : 0f,
+                HasPitch = pitch, Pitch = pitch ? ReadNumber( "Pitch" ) : 0f,
+                TargetingMode = mode ? (int)ReadNumber( "Mode" ) : 0,
+                TargetRange = range ? ReadNumber( "Range" ) : (float.IsFinite( DefaultRange ) ? DefaultRange : 0f)
+            } );
+        }
+        else Release();
+
+        Set( "Mounted", ready && turret.IsMounted );
+        Set( "Locked", ready && turret.Tracking );
+        Set( "Health", (double)(ready ? turret.Health : 0f) );
+        Set( "Ammo", (double)(ready ? turret.Ammo : 0f) );
+        GameObject target = ready ? turret.TargetEntity : null;
+        Set( "Target", CircuitValue.Of( target ) );
+        Set( "Position", ready ? turret.TargetPosition : Vector3.Zero );
+        Set( "Firing", ready && turret.Firing );
+        Set( "Weapon", ready ? turret.WeaponName ?? "" : "" );
+        Set( "Armed", ready && turret.Armed );
+    }
+}
+
+public sealed class KestrelCircuitSettings : CircuitPartSettings
+{
+    [Property, Title( "Wire control" )]
+    public bool SignalControl
+    {
+        get => Values.Read( "SignalControl" ) is { } node && Json.FromNode<bool>( node );
+        set => Values.Write( "SignalControl", Json.ToNode( value ) );
+    }
+
+    [Property, Title( "Target players" )]
+    public bool TargetPlayers
+    {
+        get => Values.Read( "TargetPlayers" ) is { } node && Json.FromNode<bool>( node );
+        set => Values.Write( "TargetPlayers", Json.ToNode( value ) );
+    }
+
+    [Property, Title( "Range (0 = full)" ), Range( 0, 1800 )]
+    public float DefaultRange
+    {
+        get => Values.Read( "DefaultRange" ) is { } node ? Json.FromNode<float>( node ) : 0f;
+        set => Values.Write( "DefaultRange", Json.ToNode( value ) );
+    }
+}
+
+
+// Circuit's placer creates a generic body without the turret's articulated parts, so only an existing
+// complete turret can accept this extension.
+public sealed class KestrelPart : CircuitExtensionPart
+{
+    public override CircuitComponent Create( GameObject root ) =>
+        root.GetComponent<KestrelTurret>( true ).IsValid() ? root.AddComponent<KestrelCircuit>() : null;
+    public override bool HasSettings() => true;
+    public override object Settings() => new KestrelCircuitSettings();
+    public override bool HasBody() => true;
+    public override GameObject Body() =>
+        GameObject.Clone( "turret/kestrel.prefab", new CloneConfig { Transform = Transform.Zero, StartEnabled = false } );
+    public override bool MatchesRestored( CircuitComponent part ) =>
+        part is KestrelCircuit && part.GameObject.GetComponent<KestrelTurret>( true ).IsValid();
+}

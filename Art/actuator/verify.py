@@ -19,3 +19,4 @@ for name,bounds in [('ct_actuator',[-.5,0,0,.5,1,1])]:
  if name=='ct_actuator':
   assert max((Matrix.Rotation(math.pi,4,'Z')@p).y for p in pts)<1e-5
   assert sum(abs(p.y)<1e-5 for p in pts)>=4
+

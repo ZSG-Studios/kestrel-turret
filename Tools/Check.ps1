@@ -1,7 +1,11 @@
 # Offline check. No editor, game, code generators or script VM involved.
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
-$engine=$env:FACEPUNCH_ENGINE
+# The master engine, as the buildkit beside this folder picks it: FACEPUNCH_ENGINE names Steam's after a Steam start.
+$picker=Join-Path (Split-Path $root) 'buildkit/tools/Engine.ps1'
+if(!(Test-Path -LiteralPath $picker)){throw "This check needs the buildkit folder beside $root (missing $picker). It does not guess an engine."}
+. $picker
+$engine=Get-MasterEngine
 $code="$engine/addons/sandbox/Code"
 $sent=Get-Content "$root/Assets/turret/kestrel.sent" -Raw | ConvertFrom-Json
 $prefab=Get-Content "$root/Assets/$($sent.Prefab)" -Raw | ConvertFrom-Json
