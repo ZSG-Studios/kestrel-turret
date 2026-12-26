@@ -9,16 +9,29 @@ public sealed class KestrelTurret : Component, Component.IPressable
     [Sync( SyncFlags.FromHost )] public float Pan { get; private set; }
     [Sync( SyncFlags.FromHost )] public float Tilt { get; private set; }
 
+    // Wires pick how the turret is driven, without a Mode wire. A mount placed from Circuit's list starts
+    // with it on; one from an older save keeps it off and behaves as it did.
+    [Property, Hide, Sync( SyncFlags.FromHost )] public bool EasyWiring { get; set; }
+
     [Sync( SyncFlags.FromHost )] public float MaxHealth { get; private set; } = 250f;
     [Sync( SyncFlags.FromHost )] public float Health { get; private set; } = 250f;
     float previousHealth = 250f;
+
+    // Switched off by hand: the owner's wires leave it off until Use, or until Enable goes from off to on.
+    [Property, Hide, Sync( SyncFlags.FromHost )] public bool HeldOff { get; private set; }
+
+    // Why it is not firing, for the tooltip and Circuit's readout.
+    [Sync( SyncFlags.FromHost )] public string Status { get; private set; } = "";
+
+    bool armedByWires;
+    bool? enableWas;
     double hitUntil;
 
     // Native Prop receives damage on the existing two colliders and handles breakage.
     // The weapon has its own network root. Release it before the retainer disappears.
     Prop housing;
 
-    // Circuit may load before or after the turret, so look on start and then once a second.
+    // KestrelStartup registers the Circuit part. A turret asks too, in case a script reload dropped its hook.
     double nextCircuit;
     protected override void OnStart() => KestrelCircuitLoader.Load();
 
@@ -90,7 +103,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
     // Owner settings from a host adapter. The mode only changes while disarmed.
     public void Configure( int mode )
     {
-        if ( !Networking.IsHost || Armed || mode < 0 || mode > 3 || mode == Mode ) return;
+        if ( !Networking.IsHost || (Armed && !armedByWires) || mode < 0 || mode > 3 || mode == Mode ) return;
         Mode = mode;
         Forget();
     }
@@ -190,6 +203,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
             else if ( !Armed && Input.Down( "run" ) ) text = "Change mode";
             text += "  •  " + ModeName();
         }
+        if ( Gun.IsValid() && !string.IsNullOrEmpty( Status ) ) text += "  •  " + Status;
         return new IPressable.Tooltip( MathF.Ceiling( Health ).ToString() + "/" + MaxHealth.ToString() + " HP  •  " + text, "track_changes", null );
     }
 
@@ -227,7 +241,8 @@ public sealed class KestrelTurret : Component, Component.IPressable
             keeper = caller.Id;
             connected = true;
             Mounted.Emit( this, true, player );
-            Tell( caller, "Mounted safe. Use to arm, Run + Use for mode, Duck + Use to detach." );
+            Tell( caller, command is { OwnerWired: true } && !HeldOff
+                ? "Mounted. Your wires arm it, Use switches it off." : "Mounted safe. Use to arm, Run + Use for mode, Duck + Use to detach." );
             return;
         }
         if ( keeper != caller.Id ) return;
@@ -245,12 +260,25 @@ public sealed class KestrelTurret : Component, Component.IPressable
         }
         if ( cycle )
         {
-            if ( !Armed ) Mode = (Mode + 1) % 4;
-            Tell( caller, Armed ? "Disarm before changing modes." : ModeName() );
+            var locked = Armed && !armedByWires;
+            if ( !locked )
+            {
+                Mode = (Mode + 1) % 4;
+                Forget();
+            }
+            Tell( caller, locked ? "Disarm before changing modes." : ModeName() );
             return;
         }
-        if ( Armed ) Disarm();
-        else Armed = true;
+        if ( Armed )
+        {
+            Disarm();
+            HeldOff = command is { Easy: true };
+        }
+        else
+        {
+            Armed = true;
+            HeldOff = false;
+        }
         Tell( caller, (Armed ? "Armed — " : "Safe — ") + ModeName() );
     }
 
@@ -272,6 +300,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
     void Disarm()
     {
         Armed = false;
+        armedByWires = false;
         lastFire = -1;
         Forget();
     }
@@ -354,13 +383,28 @@ public sealed class KestrelTurret : Component, Component.IPressable
         return angle.pitch + MathF.Asin( Math.Clamp( height / offset.Length, -1f, 1f ) ) * 57.29578f;
     }
 
+    bool TargetsPlayers => PlayersAllowed( command?.HasPlayers == true, command?.Players == true, command?.HasFilter == true, Mode );
+
+    // A wired "TargetPlayers" decides. Otherwise wiring a filter is the choice to target whom it lets
+    // through, and with neither the mode decides.
+    public static bool PlayersAllowed( bool wired, bool value, bool filtered, int mode ) =>
+        wired ? value : filtered || mode >= 2;
+
+    // Circuit publishes the Player Filter's rule. An older Circuit has none, and then nobody passes.
+    static bool Passes( GameObject filter, GameObject subject ) => filter.IsValid() &&
+        Game.Scripting.Globals.Get<System.Func<GameObject, GameObject, bool>>( "buildkit.circuit.v1.filter", null )?.Invoke( filter, subject ) == true;
+
+    // Easy wiring: what a wired input asks for when no Mode is wired.
+    public static int EasyMode( bool target, bool aim, bool angles ) => target ? 1 : aim ? 2 : angles ? 3 : 0;
+
     bool Visible( GameObject subject )
     {
         if ( !subject.IsValid() || !subject.Active ) return false;
         var human = subject.GetComponent<Player>();
         if ( human.IsValid() )
         {
-            if ( Mode < 2 || human.Health <= 0 || human.Network.Owner is null || human.Network.Owner.Id == keeper ) return false;
+            if ( !TargetsPlayers || human.Health <= 0 || human.Network.Owner is null || human.Network.Owner.Id == keeper ) return false;
+            if ( command is { HasFilter: true } && !Passes( command.Filter, subject ) ) return false;
         }
         else
         {
@@ -390,9 +434,43 @@ public sealed class KestrelTurret : Component, Component.IPressable
         nextScan = Time.NowDouble + 0.2;
         foreach ( var npc in Scene.GetAllComponents<Sandbox.Npcs.CombatNpc.CombatNpc>() )
             Consider( npc.GameObject );
-        if ( Mode >= 2 )
+        if ( TargetsPlayers )
             foreach ( var player in Scene.GetAllComponents<Player>() ) Consider( player.GameObject );
     }
+
+    // The owner's wires stand in for the Use that arms, and take their arming back when they stop.
+    void ArmByWires( bool alive )
+    {
+        var enableWired = command is { EnableWired: true };
+        if ( enableWired && Released( enableWas, command.Enable ) ) HeldOff = false;
+        enableWas = enableWired ? command.Enable : null;
+        var wires = command is { OwnerWired: true } && Time.NowDouble <= deadline;
+        if ( WiresArm( wires, HeldOff, enableWired && !command.Enable, alive ) )
+        {
+            if ( Armed ) return;
+            Armed = true;
+            armedByWires = true;
+        }
+        else if ( armedByWires ) Disarm();
+    }
+
+    public static bool WiresArm( bool wires, bool heldOff, bool enableOff, bool alive ) => wires && !heldOff && !enableOff && alive;
+
+    // Only a wired Enable seen off and then on lifts a hand switch-off; the first value after a load does not.
+    public static bool Released( bool? was, bool now ) => was == false && now;
+
+    void Report()
+    {
+        var reason = !Gun.IsValid() ? "" : Why( Armed, HeldOff,
+            command is { EnableWired: true, Enable: false } || (command is null && Mode % 2 == 1 && !Enable),
+            command is { HoldFire: true } || command is { Rest: true }, command is { HasFilter: true }, target.IsValid(),
+            (Mode % 2 == 1 || command is { Easy: true }) && !(command?.Fire ?? Fire) );
+        if ( Status != reason ) Status = reason;
+    }
+
+    public static string Why( bool armed, bool heldOff, bool enableOff, bool held, bool filtered, bool target, bool noFire ) =>
+        !armed && heldOff ? "Switched off by hand" : enableOff ? "Enable is off" : !armed ? "Not armed" : held ? "Held" :
+        !target ? (filtered ? "No target the filter lets through" : "No target") : noFire ? "Waiting for Fire" : "";
 
     public static bool Permit( bool armed, bool tracking, bool wired, bool power, bool trigger )
     {
@@ -418,6 +496,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
             KestrelCircuitLoader.Load();
         }
         if ( !Networking.IsHost || !Ready() ) return;
+        Report();
         // Consume even ignored edges. Arming or restoring power cannot replay a held request.
         var reload = command is not null && command.Reload;
         var rising = reload && !reloadHeld;
@@ -444,12 +523,20 @@ public sealed class KestrelTurret : Component, Component.IPressable
         var player = Player.FindForConnection( owner );
         if ( !player.IsValid() || player.Health <= 0 ) Disarm();
         TurretGun.Pose( Gun, mount );
-        var wired = Mode % 2 == 1;
+        ArmByWires( player.IsValid() && player.Health > 0 );
+        if ( command is { Rest: true } )
+        {
+            Forget();
+            Slew( 0f, 0f );
+            return;
+        }
+        var wired = Mode % 2 == 1 || command is { Easy: true };
         var remote = wired && command is not null;
         var power = remote ? command.Enable && Time.NowDouble <= deadline : Enable;
         var trigger = remote ? command.Fire : Fire;
         var control = remote ? command.TargetingMode : 0;
-        range = remote && command.TargetRange > 0 ? MathF.Min( command.TargetRange, 1800f ) : 1800f;
+        range = command is not null && (remote || command.RangeAlways) && command.TargetRange > 0
+            ? MathF.Min( command.TargetRange, 1800f ) : 1800f;
         if ( control != lastMode ) { Forget(); lastMode = control; }
         if ( !Armed || (wired && !power) || control < 0 || control > 3 )
         {
@@ -497,7 +584,7 @@ public sealed class KestrelTurret : Component, Component.IPressable
         }
         if ( alignedSince == 0 ) alignedSince = Time.NowDouble;
         SetLock( Time.NowDouble - alignedSince >= 0.2 );
-        if ( Gun.IsValid() && Permit( Armed, Tracking, wired, power, trigger ) && TurretGun.Fire( Gun, mount, player ) )
+        if ( Gun.IsValid() && command is not { HoldFire: true } && Permit( Armed, Tracking, wired, power, trigger ) && TurretGun.Fire( Gun, mount, player ) )
             lastFire = Time.NowDouble;
     }
 }
@@ -505,6 +592,9 @@ public sealed class KestrelTurret : Component, Component.IPressable
 public sealed class KestrelDrive
 {
     public bool Enable, Fire, Reload, HasAim, HasYaw, HasPitch, HasTarget;
+    public bool OwnerWired, EnableWired;
+    public bool Easy, RangeAlways, HoldFire, Rest, HasFilter, HasPlayers, Players;
+    public GameObject Filter;
     public Vector3 AimPosition;
     public GameObject TargetEntity;
     public float Yaw, Pitch, TargetRange;

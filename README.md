@@ -4,12 +4,12 @@
 
 ![Kestrel Turret Mount](Art/mount.jpg)
 
-Enable one edition of **Kestrel | Turret Mount** in s&box Sandbox. It needs no other addon. Look under Entities → Construction for **Kestrel Turret Mount**. The spawn menu assigns the owner. Place it on a flat surface and freeze the base if needed.
+Enable one edition of **Kestrel | Turret Mount** in s&box Sandbox. The mount is placed with [Buildkit | Circuit](https://steamcommunity.com/sharedfiles/filedetails/?id=3858906407): open **Q → Circuit** and choose **Kestrel Turret** under Construction. Without Circuit there is no way to place a new one; turrets already in a save or blueprint still work. Whoever places it owns it. Place it on a flat surface.
 
 | Owner action | Result |
 | --- | --- |
 | Equip a gun, aim at the base and press Use | Mount the same weapon in safe mode |
-| Use again | Arm or disarm |
+| Use again | Arm or disarm. A turret you have wired needs no arming; Use switches it off, and it stays off. |
 | Run + Use while safe, with a gun mounted | Cycle NPC Auto, NPC Signal, NPC + players Auto, NPC + players Signal |
 | Duck + Use | Disarm and return the gun. If inventory cannot accept it, the gun drops beside the mount. |
 
@@ -29,11 +29,37 @@ Each stock fit has a two-sided actuator cover around the trigger guard and a sep
 
 ## Circuit
 
-The mount needs no other addon. With BuildKit Circuit enabled too, it is also a Circuit part. Circuit support lives in `Assets/turret/circuit` as text, and `KestrelCircuitLoader.csx` loads it only once Circuit's types exist. Never turn those files back into `.csx`: the engine disables a whole addon when a script names a type nothing supplies.
+Placing a mount needs BuildKit Circuit; a mount that is already placed works without it. Circuit support lives in `Assets/turret/circuit` as text, and `KestrelCircuitLoader.csx` loads it only once Circuit's types exist. Never turn those files back into `.csx`: the engine disables a whole addon when a script names a type nothing supplies.
+
+### First example
+
+1. Place **Kestrel Turret**, a **Player Filter** and a **Button** from Q → Circuit. Turn on **Toggle** on the Button.
+2. With **Wire**, connect the filter's **Filter** to the turret's **Filter**, and the Button's **Out** to **Fire**.
+3. Equip a gun and press Use on the turret to mount it. Your wires arm it.
+
+While the button is on, the turret fires at the players the filter lets through and at hostile NPCs, never at its owner.
+
+### When it does not fire
+
+Aim at the turret, or at its base with **Wire**.
+
+| Status | What to do |
+| --- | --- |
+| Switched off by hand | Press Use. |
+| Not armed | Press Use. |
+| Enable is off | Turn on what is wired to **Enable**. |
+| Held | Turn off what is wired to **HoldFire** or **Rest**. |
+| No target | Bring a hostile NPC into view, or wire a **Target** or a Player Filter. |
+| No target the filter lets through | Check the Player Filter's rules. You are never a target. |
+| Waiting for Fire | Turn on what is wired to **Fire**, or wire something to it. |
 
 ### Wiring and inspection
 
-Place **Kestrel Turret** from Q → Circuit (under Construction), or spawn **Kestrel Turret Mount** from Sandbox Entities. The host checks for owned mounts every quarter second and attaches the Circuit component to the original root. Aim Wire at the base to connect or inspect it. Settings, at placement or live from Wire: **Wire control** (Signal mode), **Target players** and **Range** (used when Range is unwired; zero means the full 1800). The range applies only in Signal modes with at least one input wired.
+**Easy wiring** is on for every newly placed mount and off for mounts from older saves. With it on, the turret follows its wires without **Wire control** or a **Mode** wire: a wired **Target** is followed, **Aim** is aimed at, and **Yaw** and **Pitch** steer it. With none of these it finds targets itself. A wired **Mode** still decides. **Fire** must be on to shoot, and an unwired **Enable** counts as on.
+
+With Easy wiring, the owner's wires also arm the turret, as long as every wire that drives it comes from the owner's own parts. A **Filter** wire counts too, but with only a filter the turret aims and does not shoot. Use switches it off, and it stays off until you press Use again or a wired **Enable** goes off and on. Aim at the base to see why it is not firing. The rules for Signal mode below apply with Easy wiring off.
+
+Place **Kestrel Turret** from Q → Circuit (under Construction). Placing it is checked against Sandbox's spawn limits and can be undone. The host also attaches the Circuit component to owned mounts that lack it, such as ones from older saves. Aim Wire at the base to connect or inspect it. Settings, at placement or live from Wire: **Wire control** (Signal mode), **Target players** and **Range** (used when Range is unwired; zero means the full 1800). The range applies only in Signal modes with at least one input wired.
 
 | Input | Type | Meaning |
 | --- | --- | --- |
@@ -43,6 +69,10 @@ Place **Kestrel Turret** from Q → Circuit (under Construction), or spawn **Kes
 | Yaw, Pitch | Number | Local angles in degrees |
 | Mode | Number | 0 automatic hostile, 1 entity, 2 world point, 3 local angles |
 | Range | Number | Overrides Default Range |
+| Filter | Entity | The **Filter** output of a Player Filter: which players it may target. NPCs are not filtered. A filter that is empty, gone or from an older Circuit lets no player through. |
+| HoldFire | Bool | Aims but does not fire while on |
+| Rest | Bool | Turns back to the middle and stops while on |
+| TargetPlayers | Bool | Whether players are targets. Wired, it decides over the mode and the filter. |
 
 | Output | Type |
 | --- | --- |
@@ -52,11 +82,11 @@ Place **Kestrel Turret** from Q → Circuit (under Construction), or spawn **Kes
 | Position | Vector |
 | Weapon | String |
 
-Circuit controls wiring and editing permissions. The owner selects Signal mode with **Wire control** or Run+Use and still arms locally. The mode survives mounting and detaching a weapon. The turret retains its own targeting and firing checks. Any live control link takes over from native inputs, so wire Enable and Fire separately. Removing the last live input releases control. Output-only inspection leaves native signals available.
+Circuit controls wiring and editing permissions. With Easy wiring off, the owner selects Signal mode with **Wire control** or Run+Use. Without Easy wiring, the turret is always armed by hand with Use. The mode survives mounting and detaching a weapon. The turret retains its own targeting and firing checks. Any live control link takes over from native inputs, so with Easy wiring off wire Enable and Fire separately. Removing the last live input releases control. Output-only inspection leaves native signals available.
 
 ### Wire readout
 
-All 18 rows fit Circuit v1’s default 256 characters. Flags show 1 or 0. Entity rows show set or a dash. Numbers may round to whole units or thousands (k). A hash indicates overflow. Long weapon names end in ~. Only the displayed text is compacted. Wires carry the original values.
+All rows fit Circuit v1’s default 256 characters. Filter, HoldFire, Rest and TargetPlayers show only while wired. Flags show 1 or 0. Entity rows show set or a dash. Numbers may round to whole units or thousands (k). A hash indicates overflow. Long weapon names end in ~. Only the displayed text is compacted. Wires carry the original values.
 
 ## Compatibility
 

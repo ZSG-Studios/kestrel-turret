@@ -25,6 +25,9 @@ public sealed class KestrelCircuitInstaller : Component
         if ( !Networking.IsHost || Time.NowDouble < nextScan ) return;
         nextScan = Time.NowDouble + 0.25;
         if ( CircuitHost.Hooks().Attach is null || CircuitExtensions.Find( KestrelCircuit.Key ) is null ) return;
+        // Loading takes a moment, so the mount's spawner is ready before the first placement. Not from the
+        // load itself: the Steam check runs that without an engine to load resources.
+        (CircuitExtensions.Find( KestrelCircuit.Key ).Part as KestrelPart)?.Spawner();
         foreach ( var turret in Scene.GetAllComponents<KestrelTurret>() )
         {
             if ( !turret.IsValid() || !turret.Active ) continue;

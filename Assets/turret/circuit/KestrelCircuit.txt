@@ -1,6 +1,6 @@
 KestrelCircuit.Install();
 
-[Title( "Kestrel Turret" ), Icon( "track_changes" )]
+[Title( "Kestrel Turret" ), Icon( "precision_manufacturing" )]
 public sealed class KestrelCircuit : CircuitComponent
 {
     public const string Key = "kestrel.turret";
@@ -9,8 +9,9 @@ public sealed class KestrelCircuit : CircuitComponent
     {
         if ( CircuitExtensions.Find( Key ) is not null ) return;
         // An object, not callbacks: a script reload keeps the registration working.
-        CircuitExtensions.RegisterPart( 1, Key, "Kestrel Turret", "Construction", "track_changes",
-            "turret/models/base.vmdl", new KestrelPart(), "mount weapon signal" );
+        var part = new KestrelPart();
+        CircuitExtensions.RegisterPart( 1, Key, "Kestrel Turret", "Construction", "precision_manufacturing",
+            "turret/models/base.vmdl", part, "mount weapon signal" );
     }
 
     // Wire parses exact " = " tokens. Names and separators cost 167 characters.
@@ -41,9 +42,13 @@ public sealed class KestrelCircuit : CircuitComponent
         if ( name.Length > 10 ) name = name.Substring( 0, 9 ) + "~";
         return label + "\"" + name + "\"";
     }
+    // The readout is cut at 256 characters, so the added inputs show only while wired.
+    static bool Added( string id ) => id is "Filter" or "HoldFire" or "Rest" or "TargetPlayers";
+
     public override string Describe()
     {
-        return string.Join( ",", Ports.Inputs.Select( x => Reading( x ) ) ) + "→" +
+        var status = Turret is { } shown ? shown.Status : "";
+        return (string.IsNullOrEmpty( status ) ? "" : status + " | ") + string.Join( ",", Ports.Inputs.Where( x => !Added( x.Id ) || WireInto( x.Id ) is not null ).Select( x => Reading( x ) ) ) + "→" +
             string.Join( ",", Ports.Outputs.Select( x => Reading( x ) ) );
     }
 
@@ -65,6 +70,18 @@ public sealed class KestrelCircuit : CircuitComponent
     {
         get => Turret is { } turret && turret.Mode >= 2;
         set => SetMode( SignalControl, value );
+    }
+
+    [Property, ClientEditable]
+    public bool EasyWiring
+    {
+        get => Turret is { } turret && turret.EasyWiring;
+        set
+        {
+            if ( !Networking.IsHost || Turret is not { } turret ) return;
+            if ( Owner is { } owner && Rpc.Calling && Rpc.Caller != owner ) return;
+            turret.EasyWiring = value;
+        }
     }
 
     // Only the owner may change who the turret targets or what drives it.
@@ -93,6 +110,10 @@ public sealed class KestrelCircuit : CircuitComponent
         ports.Input( "Reload", CircuitType.Bool );
         ports.Input( "Mode", CircuitType.Number );
         ports.Input( "Range", CircuitType.Number );
+        ports.Input( "Filter", CircuitType.Entity );
+        ports.Input( "HoldFire", CircuitType.Bool );
+        ports.Input( "Rest", CircuitType.Bool );
+        ports.Input( "TargetPlayers", CircuitType.Bool );
 
         ports.Output( "Mounted", CircuitType.Bool );
         ports.Output( "Locked", CircuitType.Bool );
@@ -118,6 +139,10 @@ public sealed class KestrelCircuit : CircuitComponent
         if ( Networking.IsHost ) Release();
         base.OnDisabled();
     }
+
+    static readonly string[] Controls = { "Enable", "Fire", "Aim", "Target", "Yaw", "Pitch", "Mode", "Filter" };
+
+    bool Mine( string port, Connection owner ) => Linked( port ) && WireInto( port ).Source is CircuitComponent source && source.Owner == owner;
 
     bool Linked( string port )
     {
@@ -148,22 +173,38 @@ public sealed class KestrelCircuit : CircuitComponent
         var pitch = Linked( "Pitch" );
         var mode = Linked( "Mode" );
         var range = Linked( "Range" );
+        // A wired Filter counts while its source is gone too: then it lets nobody through.
+        var filtered = WireInto( "Filter" ) is not null;
+        var hold = Linked( "HoldFire" );
+        var rest = Linked( "Rest" );
+        var players = Linked( "TargetPlayers" );
+        var easyWiring = turret.IsValid() && turret.EasyWiring;
         var owner = Owner;
+        // Easy wiring goes by the wires that are there, so one that has not delivered yet drives nothing.
+        var easy = easyWiring && Controls.Any( x => WireInto( x ) is not null );
+        // The owner's wires arm it only when every one that could drive it is theirs and delivering.
+        var mine = easy && owner is not null && Controls.Append( "TargetPlayers" ).All( x => WireInto( x ) is null || Mine( x, owner ) );
         if ( ready && owner is not null && OwnableExtensions.HasAccess( GameObject, owner ) &&
             MatchesExtension( CircuitExtensions.Find( Key ) ) &&
-            (enable || fire || reload || aim || entity || yaw || pitch || mode || range) )
+            (enable || fire || reload || aim || entity || yaw || pitch || mode || range || filtered || hold || rest || players || easy) )
         {
             driven = turret;
             turret.Drive( new KestrelDrive
             {
-                Enable = enable && Bool( "Enable" ),
+                Enable = WireInto( "Enable" ) is not null ? enable && Bool( "Enable" ) : easy,
+                EnableWired = enable, OwnerWired = mine,
+                Easy = easy, RangeAlways = easyWiring,
+                HoldFire = hold && Bool( "HoldFire" ), Rest = rest && Bool( "Rest" ),
+                HasPlayers = players, Players = players && Bool( "TargetPlayers" ),
+                HasFilter = filtered, Filter = Linked( "Filter" ) ? Input( "Filter" )?.Entity : null,
                 Fire = fire && Bool( "Fire" ),
                 Reload = reload && Bool( "Reload" ),
                 HasAim = aim, AimPosition = aim ? Vector( "Aim" ) : Vector3.Zero,
                 HasTarget = entity, TargetEntity = entity ? Input( "Target" )?.Entity : null,
                 HasYaw = yaw, Yaw = yaw ? ReadNumber( "Yaw" ) : 0f,
                 HasPitch = pitch, Pitch = pitch ? ReadNumber( "Pitch" ) : 0f,
-                TargetingMode = mode ? (int)ReadNumber( "Mode" ) : 0,
+                TargetingMode = mode ? (int)ReadNumber( "Mode" ) : easy ? KestrelTurret.EasyMode( WireInto( "Target" ) is not null, WireInto( "Aim" ) is not null,
+                    WireInto( "Yaw" ) is not null || WireInto( "Pitch" ) is not null ) : 0,
                 TargetRange = range ? ReadNumber( "Range" ) : (float.IsFinite( DefaultRange ) ? DefaultRange : 0f)
             } );
         }
@@ -184,6 +225,13 @@ public sealed class KestrelCircuit : CircuitComponent
 
 public sealed class KestrelCircuitSettings : CircuitPartSettings
 {
+    [Property, Title( "Easy wiring" )]
+    public bool EasyWiring
+    {
+        get => Values.Read( "EasyWiring" ) is not { } node || Json.FromNode<bool>( node );
+        set => Values.Write( "EasyWiring", Json.ToNode( value ) );
+    }
+
     [Property, Title( "Wire control" )]
     public bool SignalControl
     {
@@ -207,17 +255,95 @@ public sealed class KestrelCircuitSettings : CircuitPartSettings
 }
 
 
+// Tells Sandbox and the game that the spawn happened, once the mount really stands. Circuit finishes the
+// placement in the same call, so by the next fixed update the mount is spawned or gone.
+public sealed class KestrelPlaced : Component
+{
+    GameObject mount;
+    EntitySpawner spawner;
+    Transform at;
+    Connection player;
+
+    public static void Watch( GameObject mount, EntitySpawner spawner, Transform at, Connection player )
+    {
+        var runner = new GameObject( true, "kestrel_placed" );
+        runner.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked | GameObjectFlags.Hidden;
+        runner.NetworkMode = NetworkMode.Never;
+        var watch = runner.AddComponent<KestrelPlaced>();
+        watch.mount = mount;
+        watch.spawner = spawner;
+        watch.at = at;
+        watch.player = player;
+    }
+
+    protected override void OnFixedUpdate()
+    {
+        if ( mount.IsValid() && !mount.IsDestroyed && mount.Enabled )
+        {
+            var done = new Global.ISpawnEvents.PostSpawnData { Spawner = spawner, Transform = at, Player = player,
+                Objects = new List<GameObject> { mount } };
+            Scene.RunEvent<Global.ISpawnEvents>( ( Global.ISpawnEvents x ) => x.OnPostSpawn( done ) );
+        }
+        GameObject.Destroy();
+    }
+}
+
 // Circuit's placer creates a generic body without the turret's articulated parts, so only an existing
 // complete turret can accept this extension.
 public sealed class KestrelPart : CircuitExtensionPart
 {
-    public override CircuitComponent Create( GameObject root ) =>
-        root.GetComponent<KestrelTurret>( true ).IsValid() ? root.AddComponent<KestrelCircuit>() : null;
+    public override CircuitComponent Create( GameObject root )
+    {
+        if ( !root.GetComponent<KestrelTurret>( true ).IsValid() ) return null;
+        if ( Allowed( root ) )
+        {
+            // A new mount; the settings of the placing tool are applied after this and may turn it off.
+            root.GetComponent<KestrelTurret>( true ).EasyWiring = true;
+            return root.AddComponent<KestrelCircuit>();
+        }
+        // Circuit shows nothing more for a root marked like this; the refusing listener already told the player.
+        root.Tags.Add( "circuit_refused" );
+        return null;
+    }
     public override bool HasSettings() => true;
     public override object Settings() => new KestrelCircuitSettings();
     public override bool HasBody() => true;
     public override GameObject Body() =>
         GameObject.Clone( "turret/kestrel.prefab", new CloneConfig { Transform = Transform.Zero, StartEnabled = false } );
+
+    EntitySpawner spawner;
+
+    static bool Ready( EntitySpawner made ) =>
+        made?.Loading is { IsCompletedSuccessfully: true } && made.IsReady && made.Prefab.IsValid();
+
+    // Sandbox's own spawner for the mount, kept once it has loaded. One that failed is made again.
+    public EntitySpawner Spawner()
+    {
+        if ( spawner is null || spawner.Loading is null || spawner.Loading.IsCompleted && !Ready( spawner ) )
+            spawner = new EntitySpawner( "turret/kestrel.sent" );
+        return spawner;
+    }
+
+    // Sandbox asks this before every entity spawn: its limits and permissions, and any game's spawn rules, answer it.
+    bool Allowed( GameObject root )
+    {
+        var player = Rpc.Caller;
+        var scene = Game.ActiveScene;
+        if ( player is null || scene is null ) return false;
+        var ready = Spawner();
+        // A game's rules drop a spawner that is still loading without saying why, so say it here.
+        if ( !Ready( ready ) )
+        {
+            Sandbox.UI.Notices.SendNotice( player, "block", Color.Red, "The Kestrel turret is still loading. Try again.", 3 );
+            return false;
+        }
+        var at = root.WorldTransform;
+        var asked = new Global.ISpawnEvents.SpawnData { Spawner = ready, Transform = at, Player = player };
+        scene.RunEvent<Global.ISpawnEvents>( ( Global.ISpawnEvents x ) => x.OnSpawn( asked ) );
+        if ( asked.Cancelled ) return false;
+        KestrelPlaced.Watch( root, ready, at, player );
+        return true;
+    }
     public override bool MatchesRestored( CircuitComponent part ) =>
         part is KestrelCircuit && part.GameObject.GetComponent<KestrelTurret>( true ).IsValid();
 }

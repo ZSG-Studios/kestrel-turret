@@ -1,6 +1,7 @@
 /// The Circuit piece names Circuit's types, and the engine disables a whole addon when one of its scripts names a
 /// type nothing supplies. So it ships as text in turret/circuit and is loaded only once Circuit is there.
-/// Nothing here may name a Circuit type. Each turret asks, so no scene system is needed.
+/// Nothing here may name a Circuit type. KestrelStartup asks in every game scene, and each turret asks too.
+
 public sealed class KestrelCircuitLoader
 {
     // Host only. Clients receive the Circuit piece from the host.

@@ -1,7 +1,7 @@
 import bpy as b, bmesh, math, re
 from mathutils import Matrix
 from pathlib import Path
-models=Path(__file__).resolve().parent/'Assets/turret/models'
+models=Path(__file__).resolve().parents[2]/'Assets/turret/models'
 for name,bounds in [('ct_actuator',[-.5,0,0,.5,1,1])]:
  b.ops.wm.read_factory_settings(use_empty=True)
  b.ops.import_scene.fbx(filepath=str(models/(name+'.fbx')),use_manual_orientation=True,axis_forward='-Y',axis_up='Z')

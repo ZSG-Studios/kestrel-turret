@@ -35,7 +35,7 @@ for x in [-.362,.362]:
 export('ct_actuator',0)
 exec((art.parent/'prepare.py').read_text().split("if __name__")[0].replace("m.name='ct_'+part","m.name=part"))
 art=Path(__file__).resolve().parent
-dst=art/'Assets/turret/models'
+dst=art.parents[1]/'Assets/turret/models'
 src=art/'raw'
 prepare('ct_actuator')
 
